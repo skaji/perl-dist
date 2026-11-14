@@ -814,7 +814,7 @@ package App {
             $meta->{release_status} = $trial ? "testing" : "stable";
         }
         my $main_module_file = $self->&main_module_file;
-        $meta->{abstract} = $main_module_file->abstract;
+        $meta->{abstract} = $main_module_file->abstract || $meta->{abstract};
         $meta->{provides} = $self->&provides;
         my %author = map { ($_, 1) } $meta->{author}->@*;
         if (my @contributor = grep { !$author{$_} } Git->new->contributors) {
