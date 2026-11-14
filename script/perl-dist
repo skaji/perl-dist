@@ -564,12 +564,15 @@ my %TEMPLATE = (
           - uses: actions/checkout@v7
           - name: Prepare variables
             id: var
-            run: echo dist=$(jq -r '"\(.name)-\(.version)\(if .release_status == "stable" then "" else "-TRIAL" end)"' META.json) >> $GITHUB_OUTPUT
-          - name: Generate tarball
+            run: echo dist=$(jq -r .name META.json)-${{ github.ref_name }} >> $GITHUB_OUTPUT
+          - name: Generate archive
             run: |
-              git archive --format=tar \
+              git -c tar.umask=0002 archive \
+                --format=tar.gz \
+                -9 \
                 --prefix=${{ steps.var.outputs.dist }}/ \
-                'HEAD^{tree}' | gzip -n -9 > ${{ steps.var.outputs.dist }}.tar.gz
+                --output=${{ steps.var.outputs.dist }}.tar.gz \
+                ${{ github.ref_name }}
           - uses: actions/attest@v4
             id: attest
             with:
@@ -724,14 +727,17 @@ package Git {
             map { $_ =~ s/^\s+|\s+$//; my (undef, $c) = split /\s+/, $_, 2; Encode::decode_utf8($c) }
             split /\n/, $out
     }
-    sub tarball ($self, $name) {
-        my $tempfh = File::Temp->new;
-        IPC::Run3::run3 ["git", "archive", "--format=tar", "--prefix=$name/", 'HEAD^{tree}'], undef, $tempfh, undef;
-        $? == 0 or die;
-        open my $fh, ">", "$name.tar.gz" or die;
-        IPC::Run3::run3 ["gzip", "--stdout", "-9", $tempfh->filename], undef, $fh, undef;
-        $? == 0 or die;
-        "$name.tar.gz";
+    sub archive ($self, $name) {
+        my $archive = "$name.tar.gz";
+        my ($ok, undef, $err) = $self->run(
+            "-c", "tar.umask=0002",
+            "archive", "--format=tar.gz", "-9",
+            "--prefix=$name/",
+            "--output=$archive",
+            'HEAD^{tree}'
+        );
+        die $err if !$ok;
+        $archive;
     }
 }
 
@@ -899,12 +905,12 @@ package App {
         $git->safe_run("add", ".");
     }
 
-    sub cmd_tarball ($self) {
+    sub cmd_archive ($self) {
         my $meta = CPAN::Meta->load_file("META.json");
         my $name = sprintf "%s-%s%s", $meta->name, $meta->version, $meta->release_status eq "stable" ? "" : "-TRIAL";
         my $git = Git->new;
-        my $tarball = $git->tarball($name);
-        warn "---> created $tarball\n";
+        my $archive = $git->archive($name);
+        warn "---> created $archive\n";
     }
 
     sub cmd_build ($self) {
@@ -961,7 +967,7 @@ package App {
 }
 
 my $help = <<~EOF;
-Usage: $0 [new|build|tarball|release]
+Usage: $0 [new|build|archive|release]
 
 Environment variables:
  VERSION   next version, eg: v1.0.1
