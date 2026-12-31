@@ -93,17 +93,30 @@ Press Enter or type `yes` or `y` and press Enter to create the release commit
 and annotated tag and push both to `origin`. Ctrl+C, other answers and EOF
 cancel the release and leave the changes staged for review.
 
-After the first release, the patch component is incremented automatically. Set
-an explicit version with `VERSION`:
+After the first release, the patch component is incremented automatically.
+Use `perl-dist release --help` to list the following options.
+
+| Option | Effect |
+| --- | --- |
+| `--version vX.Y.Z` | Set the version explicitly. Overrides `VERSION`. |
+| `--trial`, `--no-trial` | Select a trial or stable release. Overrides `TRIAL`. |
+| `--trailer 'Key: value'` | Add a trailer to the release commit. Repeat for multiple trailers. |
+| `--yes`, `-y` | Skip the prompt. All checks and the `before_release` hook still run. |
+| `--no-push` | Create the commit and annotated tag locally and skip the push. |
+
+For example, credit a co-author and review the local commit before publishing:
 
 ```console
-❯ VERSION=v1.0.0 perl-dist release
+❯ perl-dist release --no-push --trailer 'Co-authored-by: Example <example@example.org>'
+❯ git show HEAD
+❯ git push --follow-tags origin main
 ```
 
-Create a trial release with `TRIAL`:
+`--no-push` creates a real tag. A later `git push --follow-tags` can publish it.
+To publish a trial release without a prompt:
 
 ```console
-❯ TRIAL=1 perl-dist release
+❯ perl-dist release --version v1.0.0 --trial --yes
 ```
 
 ## Configure PAUSE upload

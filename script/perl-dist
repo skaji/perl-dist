@@ -1,5 +1,6 @@
 #!perl
 use v5.44;
+use Getopt::Long qw(GetOptions :config no_auto_abbrev no_ignore_case no_getopt_compat);
 
 my %TEMPLATE = (
     change_file => <<~'EOF',
@@ -918,23 +919,20 @@ package App {
         $self->&build_readme;
     }
 
-    sub cmd_release ($self) {
+    sub cmd_release ($self, $opt) {
         my $config = $self->&load_config;
         my $git = Git->new;
 
-        my $trial = $ENV{TRIAL} ? 1 : 0;
+        my $trial = ($opt->{trial} // $ENV{TRIAL}) ? 1 : 0;
         my $change_file = ChangeFile->new("Changes");
         if (!$change_file->has_next_entries) {
             die "---> error: Changes file does not have next entries.\n";
         }
         my $current_version = CPAN::Meta->load_file("META.json")->version;
-        my $next_version;
-        if ($ENV{VERSION}) {
-            $next_version = $ENV{VERSION};
-        } elsif ($git->exists_tag($current_version) || $git->exists_tag("$current_version-TRIAL")) {
-            $next_version = next_version $current_version;
-        } else {
-            $next_version = $current_version
+        my $next_version = $opt->{version} // $ENV{VERSION};
+        if (!$next_version) {
+            my $tagged = $git->exists_tag($current_version) || $git->exists_tag("$current_version-TRIAL");
+            $next_version = $tagged ? next_version($current_version) : $current_version;
         }
         warn "---> version $current_version -> $next_version, trial $trial\n";
 
@@ -959,23 +957,33 @@ package App {
         my ($stat) = $git->safe_run("diff", "--cached", "--stat");
         $|++;
         print $stat;
-        say "---> release $tag_name? Press Enter to continue or Ctrl+C to stop.";
-        my $answer = <STDIN>;
-        die "---> release cancelled. Changes remain staged.\n"
-            unless defined $answer && $answer =~ /\A(?:y|yes)?\r?\n\z/i;
+        unless ($opt->{yes}) {
+            say "---> release $tag_name? Press Enter to continue or Ctrl+C to stop.";
+            my $answer = <STDIN>;
+            die "---> release cancelled. Changes remain staged.\n"
+                unless defined $answer && $answer =~ /\A(?:y|yes)?\r?\n\z/i;
+        }
 
-        $git->safe_run("commit", "-m", $tag_name);
+        my @trailers = map { ("--trailer", $_) } $opt->{trailer}->@*;
+        $git->safe_run("commit", "-m", $tag_name, @trailers);
         $git->safe_run("tag", "-m", $tag_name, $tag_name);
-        $git->safe_run("push", "--follow-tags", "origin", "main");
+        $git->safe_run("push", "--follow-tags", "origin", "main") unless $opt->{"no-push"};
     }
 }
 
 my $help = <<~EOF;
 Usage:
- $0 new MODULE   Create a distribution
- $0 build        Update META.json and README.md
- $0 archive      Create a tarball from HEAD
- $0 release      Prepare, commit, tag and push a release
+ $0 new MODULE         Create a distribution
+ $0 build              Update META.json and README.md
+ $0 archive            Create a tarball from HEAD
+ $0 release [options]  Prepare, commit, tag and push a release
+
+Release options:
+ --version vX.Y.Z  Set the release version (overrides VERSION)
+ --[no-]trial      Select a trial or stable release (overrides TRIAL)
+ --trailer TEXT    Add a Git commit trailer (repeatable)
+ --yes, -y         Skip confirmation
+ --no-push         Create the commit and tag locally without pushing
 
 Environment variables:
  VERSION   next version, eg: v1.0.1
@@ -985,6 +993,24 @@ EOF
 my $app = App->new;
 my $cmd = shift // "help";
 my $method = $app->can("cmd_$cmd");
+if ($cmd eq "release") {
+    my %opt = (trailer => []);
+    GetOptions(\%opt, "version=s", "trial!", "trailer=s@", "yes|y", "no-push", "help|h")
+        or die $help;
+    die $help if @ARGV;
+    if ($opt{help}) {
+        print $help;
+        exit 0;
+    }
+    die "---> error: expected --version vX.Y.Z\n"
+        if defined $opt{version} && $opt{version} !~ /\Av[0-9]+\.[0-9]+\.[0-9]+\z/;
+    for my $trailer ($opt{trailer}->@*) {
+        die "---> error: expected --trailer 'Key: value'\n"
+            unless $trailer =~ /\A[\w-]+:[ \t]*\S[^\r\n]*\z/;
+    }
+    $app->cmd_release(\%opt);
+    exit 0;
+}
 if ((!@ARGV && $cmd =~ /\A(?:help|-h|--help)\z/)
     || ($method && @ARGV == 1 && $ARGV[0] =~ /\A(?:-h|--help)\z/)) {
     print $help;
