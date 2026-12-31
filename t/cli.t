@@ -1,4 +1,5 @@
 use v5.44;
+use CPAN::Meta;
 use Cwd qw(abs_path getcwd);
 use File::Temp qw(tempdir);
 use IPC::Run3 qw(run3);
@@ -6,6 +7,7 @@ use Test::More;
 
 my $script = abs_path("script/perl-dist");
 my $cwd = getcwd();
+END { chdir $cwd or die $! }
 my $dir = tempdir(CLEANUP => 1);
 chdir $dir or die $!;
 delete @ENV{qw(VERSION TRIAL GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE)};
@@ -79,37 +81,38 @@ for my $input ("", "no\n", "yes") {
 }
 
 {
-    local $ENV{VERSION} = "v1.0.0";
-    local $ENV{TRIAL} = 1;
     my $author = 'Co-authored-by: Example <example@example.org>';
     my ($status, $out, $err) = cli("", "release", "--yes", "--no-push",
-        "--version", "v2.0.0", "--no-trial", "--trailer", $author,
+        "--version", "v2.0.0", "--trial", "--no-trial", "--trailer", $author,
         "--trailer", "Reviewed-by: Reviewer");
     is $status, 0, "release without stdin" or diag $err;
     unlike $out, qr/Press Enter/, "skip confirmation";
     is git("log", "-1", "--format=%B"), "v2.0.0\n\n$author\nReviewed-by: Reviewer\n",
         "append both trailers to the release commit";
-    is git("tag"), "v2.0.0", "command line overrides VERSION and TRIAL";
+    is git("tag"), "v2.0.0", "--no-trial cancels an earlier --trial";
     is git("ls-remote", "origin"), "", "keep commit and tag local";
     git("tag", "-d", "v2.0.0");
     git("reset", "--hard", $initial);
-
-    for my $args ([], ["--trial", "--version=v1.0.0"]) {
-        local $ENV{TRIAL} = @$args ? 0 : 1;
-        my ($status, undef, $err) = cli("", "release", "-y", "--no-push", @$args);
-        is $status, 0, "prepare a trial release" or diag $err;
-        is git("tag"), "v1.0.0-TRIAL", "trial tag from environment or options";
-        git("tag", "-d", "v1.0.0-TRIAL");
-        git("reset", "--hard", $initial);
-    }
 }
 
+{
+    my ($status, undef, $err) = cli("", "release", "-y", "--no-push", "--trial", "--version=v1.0.0");
+    is $status, 0, "prepare a trial release" or diag $err;
+    is git("tag"), "v1.0.0-TRIAL", "trial tag uses the requested version";
+    is CPAN::Meta->load_file("META.json")->release_status, "testing", "trial metadata";
+    git("tag", "-d", "v1.0.0-TRIAL");
+    git("reset", "--hard", $initial);
+}
+
+local $ENV{VERSION} = "v1.0.0";
+local $ENV{TRIAL} = 1;
 my ($exit, $out, $log) = cli("\n", "release");
 is $exit, 0, "Enter confirms the release" or diag $log;
+is git("tag"), "v0.0.1", "ignore VERSION and TRIAL from the environment";
+is CPAN::Meta->load_file("META.json")->release_status, "stable", "stable by default";
 is git("log", "-1", "--format=%B"), "v0.0.1\n", "default commit message is the tag name";
 like $out, qr/Changes.*release v0\.0\.1\?/s, "show staged summary and tag before confirmation";
 is git("rev-parse", "v0.0.1^{}"), git("rev-parse", "HEAD"), "tag the release commit";
 like git("ls-remote", "origin"), qr{refs/tags/v0\.0\.1$}m, "push the tag to the local remote";
 
-chdir $cwd or die $!;
 done_testing;

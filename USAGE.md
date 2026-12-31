@@ -98,11 +98,14 @@ Use `perl-dist release --help` to list the following options.
 
 | Option | Effect |
 | --- | --- |
-| `--version vX.Y.Z` | Set the version explicitly. Overrides `VERSION`. |
-| `--trial`, `--no-trial` | Select a trial or stable release. Overrides `TRIAL`. |
+| `--version vX.Y.Z` | Set the version explicitly. |
+| `--trial`, `--no-trial` | Select a trial or stable release. The default is stable. |
 | `--trailer 'Key: value'` | Add a trailer to the release commit. Repeat for multiple trailers. |
 | `--yes`, `-y` | Skip the prompt. All checks and the `before_release` hook still run. |
 | `--no-push` | Create the commit and annotated tag locally and skip the push. |
+
+The `VERSION` and `TRIAL` environment variables are ignored. Update release
+scripts to use `--version` and `--trial`.
 
 For example, credit a co-author and review the local commit before publishing:
 

@@ -923,13 +923,13 @@ package App {
         my $config = $self->&load_config;
         my $git = Git->new;
 
-        my $trial = ($opt->{trial} // $ENV{TRIAL}) ? 1 : 0;
+        my $trial = $opt->{trial} ? 1 : 0;
         my $change_file = ChangeFile->new("Changes");
         if (!$change_file->has_next_entries) {
             die "---> error: Changes file does not have next entries.\n";
         }
         my $current_version = CPAN::Meta->load_file("META.json")->version;
-        my $next_version = $opt->{version} // $ENV{VERSION};
+        my $next_version = $opt->{version};
         if (!$next_version) {
             my $tagged = $git->exists_tag($current_version) || $git->exists_tag("$current_version-TRIAL");
             $next_version = $tagged ? next_version($current_version) : $current_version;
@@ -957,17 +957,17 @@ package App {
         my ($stat) = $git->safe_run("diff", "--cached", "--stat");
         $|++;
         print $stat;
-        unless ($opt->{yes}) {
+        if (!$opt->{yes}) {
             say "---> release $tag_name? Press Enter to continue or Ctrl+C to stop.";
             my $answer = <STDIN>;
             die "---> release cancelled. Changes remain staged.\n"
-                unless defined $answer && $answer =~ /\A(?:y|yes)?\r?\n\z/i;
+                if !defined $answer || $answer !~ /\A(?:y|yes)?\r?\n\z/i;
         }
 
         my @trailers = map { ("--trailer", $_) } $opt->{trailer}->@*;
         $git->safe_run("commit", "-m", $tag_name, @trailers);
         $git->safe_run("tag", "-m", $tag_name, $tag_name);
-        $git->safe_run("push", "--follow-tags", "origin", "main") unless $opt->{"no-push"};
+        $git->safe_run("push", "--follow-tags", "origin", "main") if !$opt->{"no-push"};
     }
 }
 
@@ -979,15 +979,11 @@ Usage:
  $0 release [options]  Prepare, commit, tag and push a release
 
 Release options:
- --version vX.Y.Z  Set the release version (overrides VERSION)
- --[no-]trial      Select a trial or stable release (overrides TRIAL)
+ --version vX.Y.Z  Set the release version
+ --[no-]trial      Select a trial or stable release
  --trailer TEXT    Add a Git commit trailer (repeatable)
  --yes, -y         Skip confirmation
  --no-push         Create the commit and tag locally without pushing
-
-Environment variables:
- VERSION   next version, eg: v1.0.1
- TRIAL     next version is trial, eg: 1
 EOF
 
 my $app = App->new;
@@ -1006,7 +1002,7 @@ if ($cmd eq "release") {
         if defined $opt{version} && $opt{version} !~ /\Av[0-9]+\.[0-9]+\.[0-9]+\z/;
     for my $trailer ($opt{trailer}->@*) {
         die "---> error: expected --trailer 'Key: value'\n"
-            unless $trailer =~ /\A[\w-]+:[ \t]*\S[^\r\n]*\z/;
+            if $trailer !~ /\A[\w-]+:[ \t]*\S[^\r\n]*\z/;
     }
     $app->cmd_release(\%opt);
     exit 0;
@@ -1016,5 +1012,5 @@ if ((!@ARGV && $cmd =~ /\A(?:help|-h|--help)\z/)
     print $help;
     exit 0;
 }
-die $help unless $method && @ARGV == ($cmd eq "new" ? 1 : 0);
+die $help if !$method || @ARGV != ($cmd eq "new" ? 1 : 0);
 $app->$method(@ARGV);
