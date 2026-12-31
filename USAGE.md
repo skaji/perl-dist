@@ -16,8 +16,11 @@
 | --- | --- |
 | `perl-dist new Foo::Bar` | Creates a new `perl-Foo-Bar` repository with a module, test, metadata, license, and GitHub Actions workflow. |
 | `perl-dist build` | Updates `META.json` and, when managed by `perl-dist`, `README.md`. |
-| `perl-dist tarball` | Creates a local tarball directly from the current Git `HEAD`. |
+| `perl-dist archive` | Creates a local tarball directly from the current Git `HEAD`. |
 | `perl-dist release` | Updates release files, commits and tags them, and pushes `main` and the tag to GitHub. |
+
+Use `perl-dist --help` or `perl-dist release --help` to see the commands and
+release options.
 
 The generated workflow tests the distribution on Linux, macOS, and Windows.
 For a tag, it then:
@@ -81,11 +84,14 @@ sure the working tree is ready to release.
 ```console
 ❯ perl-dist release
 ---> version v0.0.1 -> v0.0.1, trial 0
----> do you want to proceed to release? press CTRL+C to stop.
+...
+---> release v0.0.1? Press Enter to continue or Ctrl+C to stop.
 ```
 
-Press Enter to continue or Ctrl+C to stop. The command creates the release
-commit and annotated tag, then pushes both to `origin`.
+Review the staged changes with `git diff --cached` in another terminal.
+Press Enter or type `yes` or `y` and press Enter to create the release commit
+and annotated tag and push both to `origin`. Ctrl+C, other answers and EOF
+cancel the release and leave the changes staged for review.
 
 After the first release, the patch component is incremented automatically. Set
 an explicit version with `VERSION`:

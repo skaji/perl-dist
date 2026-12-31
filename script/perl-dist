@@ -720,7 +720,7 @@ package Git {
     sub contributors ($self) {
         my ($ok) = $self->run("rev-parse", "--verify", "HEAD");
         return if !$ok;
-        my ($ok2, $out) = $self->run("shortlog", "--email", "--summary");
+        my ($ok2, $out) = $self->run("shortlog", "--email", "--summary", "HEAD");
         die if !$ok2;
 
         sort { fc($a) cmp fc($b) }
@@ -955,11 +955,15 @@ package App {
             $before_release->({ version => $next_version, trial => $trial });
         }
 
-        $|++;
-        say "---> do you want to proceed to release? press CTRL+C to stop.";
-        my $answer = <STDIN>;
-
         my $tag_name = $next_version . ($trial ? "-TRIAL" : "");
+        my ($stat) = $git->safe_run("diff", "--cached", "--stat");
+        $|++;
+        print $stat;
+        say "---> release $tag_name? Press Enter to continue or Ctrl+C to stop.";
+        my $answer = <STDIN>;
+        die "---> release cancelled. Changes remain staged.\n"
+            unless defined $answer && $answer =~ /\A(?:y|yes)?\r?\n\z/i;
+
         $git->safe_run("commit", "-m", $tag_name);
         $git->safe_run("tag", "-m", $tag_name, $tag_name);
         $git->safe_run("push", "--follow-tags", "origin", "main");
@@ -967,7 +971,11 @@ package App {
 }
 
 my $help = <<~EOF;
-Usage: $0 [new|build|archive|release]
+Usage:
+ $0 new MODULE   Create a distribution
+ $0 build        Update META.json and README.md
+ $0 archive      Create a tarball from HEAD
+ $0 release      Prepare, commit, tag and push a release
 
 Environment variables:
  VERSION   next version, eg: v1.0.1
@@ -975,9 +983,12 @@ Environment variables:
 EOF
 
 my $app = App->new;
-my $cmd = shift || "help";
-if (my $method = $app->can("cmd_$cmd")) {
-    $app->$method(@ARGV);
-} else {
-    die $help;
+my $cmd = shift // "help";
+my $method = $app->can("cmd_$cmd");
+if ((!@ARGV && $cmd =~ /\A(?:help|-h|--help)\z/)
+    || ($method && @ARGV == 1 && $ARGV[0] =~ /\A(?:-h|--help)\z/)) {
+    print $help;
+    exit 0;
 }
+die $help unless $method && @ARGV == ($cmd eq "new" ? 1 : 0);
+$app->$method(@ARGV);
